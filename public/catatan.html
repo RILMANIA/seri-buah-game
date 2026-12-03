@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catatan Pendamping</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root { --bg: #fbf7ef; --paper: #fff; --ink: #3d3a4b; --soft: #8a8597; --line: #ece5d8; --accent: #f08f7c; --calm: #bfe3d4; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Nunito", system-ui, sans-serif; }
+.wrap { width: min(1000px, 100%); margin: 0 auto; padding: 32px 20px 60px; }
+h1, h2, h3 { font-family: "Baloo 2", system-ui, sans-serif; margin: 0; }
+h1 { font-size: 34px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ghost { padding: 10px 14px; border-radius: 12px; border: 1.5px solid var(--line); background: #fffdf9; color: var(--ink); text-decoration: none; font-weight: 600; font: inherit; cursor: pointer; }
+select { font: inherit; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); background: #fffdf9; color: var(--ink); }
+.lead { color: var(--soft); margin: 6px 0 20px; }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 20px; padding: 20px 22px; margin-top: 18px; }
+.games { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 12px; }
+.game { border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+.game h3 { font-size: 20px; }
+.game .n { color: var(--soft); font-size: 14px; }
+.game ul { padding-left: 18px; margin: 8px 0 0; font-size: 14px; line-height: 1.5; }
+.spark { display: flex; align-items: flex-end; gap: 3px; height: 34px; margin-top: 10px; }
+.spark i { flex: 1; max-width: 14px; background: var(--calm); border-radius: 3px 3px 0 0; min-height: 3px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 10px; }
+th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--soft); font-weight: 600; }
+td.k { font-weight: 700; text-transform: capitalize; }
+.muted { color: var(--soft); }
+.empty { color: var(--soft); padding: 30px 0; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div><h1>Catatan Pendamping</h1></div>
+    <div style="display:flex;gap:10px;align-items:center">
+      <select id="child"></select>
+      <a class="ghost" href="/">← Kembali</a>
+    </div>
+  </div>
+  <p class="lead">Yang tercatat dari permainan, untuk dibaca pendamping. Ini pengamatan, bukan nilai kemampuan.</p>
+  <div id="out"><p class="empty">Memuat…</p></div>
+</div>
+<script>
+const ICO = { pilih: "👆", keranjang: "🧺", kartu: "🃏", sebut: "🎤" };
+const f1 = (n) => (n === null || n === undefined ? "–" : String(n).replace(".", ","));
+let DATA = null;
+
+async function load() {
+  DATA = await (await fetch("/api/catatan")).json();
+  const ids = Object.keys(DATA.children);
+  const sel = document.getElementById("child");
+  if (!ids.length) { document.getElementById("out").innerHTML = `<p class="empty">Belum ada permainan yang tercatat.</p>`; sel.style.display = "none"; return; }
+  sel.innerHTML = ids.map((id) => `<option value="${id}">${DATA.children[id].childName || "Tanpa nama"}</option>`).join("");
+  sel.onchange = () => render(sel.value);
+  render(ids[0]);
+}
+
+function render(id) {
+  const c = DATA.children[id];
+  const games = Object.keys(DATA.games).filter((g) => c.games[g]);
+  const gameHtml = games.map((g) => {
+    const gs = c.games[g];
+    const last = gs.sessions[gs.sessions.length - 1];
+    const maxLat = Math.max(1, ...gs.sessions.map((s) => s.avgLatencySec || 0));
+    const bars = gs.sessions.slice(-14).map((s) => `<i title="Sesi ${s.gameNumber}: jeda ${f1(s.avgLatencySec)} detik" style="height:${Math.round(((s.avgLatencySec || 0) / maxLat) * 100)}%"></i>`).join("");
+    return `<div class="game"><h3>${ICO[g]} ${gs.name}</h3>
+      <div class="n">${gs.sessions.length} sesi · terakhir: ${last.completed}/${last.targets} selesai, jeda ${f1(last.avgLatencySec)} detik</div>
+      <div class="spark" title="Rata-rata jeda per sesi">${bars}</div>
+      <div class="n" style="font-size:12px">jeda rata-rata per sesi (makin pendek = makin cepat merespons)</div>
+      <ul>${gs.notes.map((n) => `<li>${n}</li>`).join("")}</ul></div>`;
+  }).join("");
+
+  const items = Object.values(c.items).sort((a, b) => a.kata.localeCompare(b.kata));
+  const cellFor = (it, g) => {
+    const s = it.games[g];
+    if (!s) return `<span class="muted">–</span>`;
+    const base = g === "kartu" ? `${s.completed}/${s.targets} ditemukan` : `${s.firstTry}/${s.targets} langsung`;
+    return `${base}<br><span class="muted">bantuan ${s.withHelp}x · jeda ${f1(s.avgLatencySec)} dtk</span>`;
+  };
+  const itemHtml = `<table><thead><tr><th>Buah</th>${games.map((g) => `<th>${ICO[g]} ${DATA.games[g]}</th>`).join("")}<th>Terdengar saat Sebut Nama</th></tr></thead>
+    <tbody>${items.map((it) => `<tr><td class="k">${it.kata}</td>${games.map((g) => `<td>${cellFor(it, g)}</td>`).join("")}
+    <td>${it.heard.length ? it.heard.map((h) => `"${h.word}" (${h.count}x)`).join(", ") : `<span class="muted">–</span>`}</td></tr>`).join("")}</tbody></table>`;
+
+  const sesHtml = `<table><thead><tr><th>Sesi</th><th>Tanggal</th><th>Permainan</th><th>Selesai</th><th>Langsung tanpa bantuan</th><th>Jeda rata-rata</th></tr></thead>
+    <tbody>${c.sessions.slice(0, 30).map((s) => `<tr><td>${s.sessionNumber}</td><td>${new Date(s.date).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}</td>
+    <td>${ICO[s.game]} ${s.gameName}${s.finished ? "" : ' <span class="muted">(diakhiri)</span>'}</td><td>${s.completed}/${s.targets}</td>
+    <td>${s.game === "kartu" ? '<span class="muted">–</span>' : s.firstTry}</td><td>${f1(s.avgLatencySec)} dtk</td></tr>`).join("")}</tbody></table>`;
+
+  document.getElementById("out").innerHTML =
+    `<div class="panel"><h2>Per permainan</h2><div class="games">${gameHtml}</div></div>
+     <div class="panel"><h2>Per buah</h2><p class="lead" style="margin:4px 0 0">"Langsung" = tepat pada percobaan pertama tanpa sorotan, petunjuk, atau contoh.</p>${itemHtml}</div>
+     <div class="panel"><h2>Riwayat sesi</h2>${sesHtml}</div>`;
+}
+load();
+</script>
+</body>
+</html>
